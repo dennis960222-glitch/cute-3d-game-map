@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>星星小鎮｜3D 導覽地圖</title>
+<style>
+:root{--ink:#35445d;--pink:#ff9fbd;--cream:#fff9ed;--mint:#a9dfc9;--blue:#a9d8f5}
+*{box-sizing:border-box}body{margin:0;font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif;background:#eaf6f1;color:var(--ink);overflow:hidden}
+#app{position:relative;width:100vw;height:100vh}canvas{display:block;width:100%;height:100%;outline:none}
+.topbar{position:absolute;top:16px;left:16px;right:16px;display:flex;justify-content:space-between;align-items:center;gap:12px;pointer-events:none}
+.brand,.status,.panel,.hint{background:rgba(255,255,255,.91);backdrop-filter:blur(10px);border:2px solid #fff;border-radius:18px;box-shadow:0 8px 25px #527b7730}
+.brand{padding:12px 17px;font-weight:900;font-size:18px;pointer-events:auto}.brand small{display:block;font-size:11px;font-weight:600;color:#7d91a6;margin-top:2px}
+.status{padding:10px 14px;font-size:12px;font-weight:700;pointer-events:auto}
+.panel{position:absolute;left:16px;top:100px;width:220px;padding:15px;max-height:calc(100vh - 125px);overflow:auto}
+.panel h2{font-size:15px;margin:0 0 10px}.place{display:flex;align-items:center;gap:9px;width:100%;border:0;background:#f4f8f6;color:var(--ink);padding:10px;border-radius:12px;margin:7px 0;text-align:left;font:inherit;font-size:13px;font-weight:700;cursor:pointer;transition:.2s}
+.place:hover,.place.active{background:#ffe5ed;transform:translateX(3px)}.place span:first-child{font-size:19px}
+.detail{position:absolute;right:16px;top:100px;width:250px;padding:16px;display:none}
+.detail.show{display:block}.detail h2{font-size:18px;margin:0 0 8px}.detail p{font-size:13px;line-height:1.7;color:#64748b;margin:0 0 12px}
+.pill{display:inline-block;padding:5px 9px;border-radius:99px;background:#e5f5ed;color:#43866e;font-size:11px;font-weight:800;margin-bottom:10px}
+.action{border:0;border-radius:12px;padding:10px 13px;background:#ff9fbd;color:#63384b;font-weight:800;cursor:pointer}
+.hint{position:absolute;bottom:15px;left:50%;transform:translateX(-50%);padding:9px 14px;font-size:12px;white-space:nowrap}
+.controls{position:absolute;right:16px;bottom:16px;display:flex;gap:8px}.controls button{width:42px;height:42px;border:2px solid white;border-radius:14px;background:#fff;color:var(--ink);font-size:18px;box-shadow:0 5px 15px #527b7730;cursor:pointer}
+#loading{position:absolute;inset:0;display:grid;place-items:center;background:linear-gradient(#dff3ee,#fff4e7);z-index:5;text-align:center;padding:24px}
+#loading .loadcard{background:#fff;padding:25px 30px;border-radius:22px;box-shadow:0 10px 30px #527b7730}
+#loading h1{font-size:22px;margin:0 0 8px}#loading p{font-size:13px;color:#70839a;margin:0}
+#error{display:none;color:#a33;font-size:12px;margin-top:10px;max-width:320px}
+@media(max-width:700px){.panel{top:auto;bottom:75px;left:10px;width:170px;padding:10px}.detail{top:auto;bottom:75px;right:10px;width:175px;padding:12px}.brand{font-size:15px;padding:9px 12px}.status{font-size:10px;padding:8px}.hint{bottom:12px;font-size:10px}.place{padding:8px;font-size:11px}.detail p{font-size:11px}}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}
+</script>
+</head>
+<body>
+<div id="app">
+  <div id="loading"><div class="loadcard"><h1>🌸 星星小鎮準備中</h1><p>正在搭建可愛的 3D 世界…</p><div id="error"></div></div></div>
+  <div class="topbar"><div class="brand">🌟 星星小鎮 <small>HOSHINO TOWN · 3D GUIDE</small></div><div class="status">🕹️ 自由探索模式</div></div>
+  <aside class="panel"><h2>🗺️ 小鎮景點</h2>
+    <button class="place active" data-id="plaza"><span>⛲</span> 星星廣場</button>
+    <button class="place" data-id="school"><span>🏫</span> 彩虹學園</button>
+    <button class="place" data-id="cafe"><span>☕</span> 雲朵咖啡</button>
+    <button class="place" data-id="shop"><span>🛍️</span> 糖果雜貨店</button>
+    <button class="place" data-id="garden"><span>🌳</span> 夢想花園</button>
+    <button class="place" data-id="station"><span>🚉</span> 星光車站</button>
+  </aside>
+  <section class="panel detail show" id="detail"><span class="pill">WELCOME</span><h2 id="dtitle">星星廣場</h2><p id="ddesc">小鎮最熱鬧的中心地帶！可以從這裡出發，探索周圍的特色建築。</p><button class="action" id="goBtn">📍 前往這裡</button></section>
+  <div class="hint">拖曳旋轉視角・滾輪縮放・點擊建築物查看介紹</div>
+  <div class="controls"><button id="home" title="重設視角">⌂</button><button id="zoomIn" title="放大">＋</button><button id="zoomOut" title="縮小">－</button></div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+const loading=document.getElementById('loading'), err=document.getElementById('error');
+try {
+const scene=new THREE.Scene(); scene.background=new THREE.Color(0xc9e9e2); scene.fog=new THREE.Fog(0xc9e9e2,28,62);
+const camera=new THREE.PerspectiveCamera(42,innerWidth/innerHeight,.1,150);
+let target=new THREE.Vector3(0,0,0), radius=24, theta=Math.PI/4, phi=1.02;
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;document.getElementById('app').prepend(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xffffff,0x8caa9b,2.1));
+const sun=new THREE.DirectionalLight(0xfff3d8,2.4);sun.position.set(-12,22,12);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-25;sun.shadow.camera.right=25;sun.shadow.camera.top=25;sun.shadow.camera.bottom=-25;scene.add(sun);
+const mat=(c,rough=.85)=>new THREE.MeshStandardMaterial({color:c,roughness:rough});
+const grass=mat(0xa9d8ad), road=mat(0x8499a8), roadLine=mat(0xfff4d4), white=mat(0xffffff), trunk=mat(0x9a6c52), leaf=mat(0x69b98f);
+function box(w,h,d,m,x,y,z,parent=scene){const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o}
+function cylinder(rt,rb,h,m,x,y,z,parent=scene,seg=12){const o=new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,seg),m);o.position.set(x,y,z);o.castShadow=true;parent.add(o);return o}
+box(52,.5,52,grass,0,-.35,0);
+ // road network
+box(7,.08,52,road,0,-.05,0);box(52,.08,7,road,0,-.04,0);
+for(let i=-23;i<=23;i+=3){box(.13,.025,.9,roadLine,0,.015,i);box(.9,.025,.13,roadLine,i,.02,0)}
+// sidewalks and plaza
+box(12,.16,12,mat(0xf4dfbd),0,.02,0);cylinder(2.4,.7,.22,mat(0x85c9db),0,.22,0,scene,32);cylinder(.55,.55,.75,mat(0xffd27e),0,.62,0);
+const fountain=cylinder(.25,.25,.45,mat(0x8ed8e8),0,1.05,0,scene,16);fountain.position.y=1.05;
+const locations={
+plaza:{name:'星星廣場',desc:'小鎮最熱鬧的中心地帶！從這裡出發，探索周圍的特色建築。',pos:[0,0,0],emoji:'⛲'},
+school:{name:'彩虹學園',desc:'充滿歡笑聲的學習天地，繽紛的教室與寬敞的校園是小鎮孩子最喜歡的地方。',pos:[-13,0,-13],emoji:'🏫'},
+cafe:{name:'雲朵咖啡',desc:'藏在街角的療癒咖啡館，適合坐下來休息，享受悠閒午後。',pos:[13,0,-13],emoji:'☕'},
+shop:{name:'糖果雜貨店',desc:'販售各種可愛小物與生活用品，是尋找驚喜的好地方。',pos:[-13,0,13],emoji:'🛍️'},
+garden:{name:'夢想花園',desc:'有花朵、樹木和散步小徑的綠色空間，讓人放慢腳步。',pos:[13,0,13],emoji:'🌳'},
+station:{name:'星光車站',desc:'連結小鎮與遠方的交通樞紐，下一趟旅程從這裡開始。',pos:[0,0,-22],emoji:'🚉'}
+};
+const buildingMeshes={};
+function makeBuilding(id,x,z,w,d,h,wall,roof,accent){
+ const g=new THREE.Group();g.position.set(x,0,z);scene.add(g);
+ box(w,h,d,mat(wall),0,h/2+.1,0,g);box(w+.5,.45,d+.5,mat(roof),0,h+.32,0,g);
+ // roof cap and front sign
+ box(w*.52,.65,.13,mat(accent),0,h*.63,d/2+.075,g);
+ for(let xx of [-w*.27,w*.27]){box(.65,1.1,.12,mat(0x9bd6e8),xx,h*.38,d/2+.08,g)}
+ box(.8,1.55,.18,mat(0x9a786b),0,.9,d/2+.1,g);
+ // chimney / decorative roof feature
+ cylinder(.22,.22,.65,mat(0xf8e9ce),w*.28,h+.72,-d*.2,g);
+ buildingMeshes[id]=g;return g;
+}
+makeBuilding('school',-13,-13,6,5,4.3,0xffd8a8,0xff91ae,0x82c8e8);
+makeBuilding('cafe',13,-13,5.5,5,3.3,0xffe7c8,0x9ed8c4,0xffad91);
+makeBuilding('shop',-13,13,5.5,5,3.5,0xf7c9d8,0x9dc9ed,0xffdf83);
+makeBuilding('station',0,-22,7,4.5,3.6,0xffefb0,0x8eb6dd,0xffffff);
+ // garden pavilion
+const pavilion=new THREE.Group();pavilion.position.set(13,0,13);scene.add(pavilion);
+cylinder(2.1,2.1,.22,mat(0xf4d6a0),0,.13,0,pavilion,20);
+for(let a=0;a<6;a++){let ang=a*Math.PI/3; cylinder(.12,.15,2.4,mat(0xfff3d4),Math.cos(ang)*1.35,1.25,Math.sin(ang)*1.35,pavilion,8)}
+cylinder(2.1,2.1,.35,mat(0xffa9c3),0,2.55,0,pavilion,6);
+buildingMeshes.garden=pavilion;
+ // trees
+function tree(x,z,s=1){const g=new THREE.Group();g.position.set(x,0,z);scene.add(g);cylinder(.18*s,.26*s,1.25*s,trunk,0,.62*s,0,g,8);for(let j=0;j<3;j++){let m=new THREE.Mesh(new THREE.IcosahedronGeometry((.8-j*.1)*s,1),mat([0x6fbd91,0x8bd3a6,0x9bd9b5][j]));m.position.set((j%2-.5)*.22*s,1.35*s+j*.42*s,0);m.castShadow=true;g.add(m)}}
+for(let x of [-22,-18,18,22])for(let z of [-20,-10,10,20])tree(x,z,.8+(Math.abs(x+z)%3)*.08);
+for(let i=0;i<9;i++){let a=i*Math.PI*2/9;tree(Math.cos(a)*4.8,Math.sin(a)*4.8,.55)}
+// flower dots
+for(let i=0;i<36;i++){let x=(Math.random()-.5)*46,z=(Math.random()-.5)*46;if(Math.abs(x)<4||Math.abs(z)<4)continue;let f=new THREE.Mesh(new THREE.SphereGeometry(.12,8,8),mat(i%2?0xff9fbd:0xffdf85));f.position.set(x,.16,z);scene.add(f)}
+// walking cute characters: rounded body, head, moving legs
+const walkers=[];
+function makeWalker(x,z,color,phase){const g=new THREE.Group();g.position.set(x,0,z);scene.add(g);let body=new THREE.Mesh(new THREE.CapsuleGeometry(.25,.42,4,8),mat(color));body.position.y=.65;body.castShadow=true;g.add(body);let head=new THREE.Mesh(new THREE.SphereGeometry(.28,16,12),mat(0xffdfc8));head.position.y=1.12;head.castShadow=true;g.add(head);let hair=new THREE.Mesh(new THREE.SphereGeometry(.29,12,8,0,Math.PI*2,0,Math.PI*.55),mat(0x76564c));hair.position.y=1.2;g.add(hair);for(let side of [-1,1]){let eye=new THREE.Mesh(new THREE.SphereGeometry(.025,8,8),mat(0x51434a));eye.position.set(side*.1,1.13,.245);g.add(eye)}let legs=[];for(let side of [-1,1]){let leg=box(.12,.38,.14,mat(0x6d7c9b),side*.13,.2,0,g);legs.push(leg)}walkers.push({g,legs,phase,speed:.7+Math.random()*.5,origin:new THREE.Vector3(x,0,z)});}
+makeWalker(-3,2,0xffa6c1,0);makeWalker(3,-2,0x91c9e9,2);makeWalker(2,4,0xffd47d,4);makeWalker(-4,-3,0xb5a2e8,1);
+// paths / interaction
+const raycaster=new THREE.Raycaster(), mouse=new THREE.Vector2();let selected='plaza',routeLine=null;
+function updateDetail(id){selected=id;let l=locations[id];document.getElementById('dtitle').textContent=l.name;document.getElementById('ddesc').textContent=l.desc;document.querySelectorAll('.place').forEach(b=>b.classList.toggle('active',b.dataset.id===id));document.querySelector('.pill').textContent='TOWN SPOT';}
+function travel(id){let p=locations[id].pos;target.set(p[0],0,p[2]);theta=Math.PI/4;radius=13;updateDetail(id);if(routeLine)scene.remove(routeLine);let start=new THREE.Vector3(0,.2,0),end=new THREE.Vector3(p[0],.2,p[2]);routeLine=new THREE.Line(new THREE.BufferGeometry().setFromPoints([start,new THREE.Vector3(p[0]*.5,.2,p[2]*.5),end]),new THREE.LineDashedMaterial({color:0xff6f9f,dashSize:.7,gapSize:.35,linewidth:2}));routeLine.computeLineDistances();scene.add(routeLine);}
+document.querySelectorAll('.place').forEach(b=>b.addEventListener('click',()=>{updateDetail(b.dataset.id);}));
+document.getElementById('goBtn').onclick=()=>travel(selected);
+function setCamera(){camera.position.set(target.x+radius*Math.sin(phi)*Math.sin(theta),target.y+radius*Math.cos(phi),target.z+radius*Math.sin(phi)*Math.cos(theta));camera.lookAt(target)}
+let dragging=false,px=0,py=0;renderer.domElement.addEventListener('pointerdown',e=>{dragging=true;px=e.clientX;py=e.clientY;renderer.domElement.setPointerCapture(e.pointerId)});
+renderer.domElement.addEventListener('pointerup',e=>{if(!dragging)return;dragging=false;if(Math.abs(e.clientX-px)<4&&Math.abs(e.clientY-py)<4){mouse.x=e.clientX/innerWidth*2-1;mouse.y=-(e.clientY/innerHeight)*2+1;raycaster.setFromCamera(mouse,camera);let hits=raycaster.intersectObjects(Object.values(buildingMeshes).flatMap(g=>g.children),true);if(hits.length){let obj=hits[0].object;let id=Object.keys(buildingMeshes).find(k=>{let g=buildingMeshes[k];let found=false;g.traverse(o=>{if(o===obj)found=true});return found});if(id)updateDetail(id)}}});
+renderer.domElement.addEventListener('pointermove',e=>{if(!dragging)return;theta-=(e.clientX-px)*.008;phi=Math.max(.35,Math.min(1.45,phi+(e.clientY-py)*.008));px=e.clientX;py=e.clientY});
+renderer.domElement.addEventListener('wheel',e=>{radius=Math.max(9,Math.min(40,radius+e.deltaY*.025))},{passive:true});
+document.getElementById('home').onclick=()=>{target.set(0,0,0);radius=24;theta=Math.PI/4;phi=1.02;updateDetail('plaza');if(routeLine){scene.remove(routeLine);routeLine=null}};
+document.getElementById('zoomIn').onclick=()=>radius=Math.max(9,radius-2);document.getElementById('zoomOut').onclick=()=>radius=Math.min(40,radius+2);
+const clock=new THREE.Clock();function animate(){requestAnimationFrame(animate);let t=clock.getElapsedTime();walkers.forEach((w,i)=>{w.g.position.x=w.origin.x+Math.sin(t*w.speed+w.phase)*1.2;w.g.position.z=w.origin.z+Math.cos(t*w.speed*.7+w.phase)*.9;w.g.rotation.y=Math.atan2(Math.cos(t*w.speed+w.phase),-Math.sin(t*w.speed*.7+w.phase));w.legs[0].rotation.x=Math.sin(t*5+w.phase)*.45;w.legs[1].rotation.x=-Math.sin(t*5+w.phase)*.45;w.g.position.y=Math.abs(Math.sin(t*5+w.phase))*.05});setCamera();renderer.render(scene,camera)}
+setCamera();animate();loading.style.display='none';
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+}catch(e){console.error(e);err.style.display='block';err.textContent='3D 模組載入失敗。請確認網路連線，並使用 GitHub Pages（https://）開啟。錯誤：'+e.message;document.querySelector('#loading p').textContent='網站無法載入 3D 引擎';}
+</script>
+</body>
+</html>
